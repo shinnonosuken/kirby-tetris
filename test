@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Star Drop Blocks - Simple Tetris-like</title>
+<style>
+  /* ====== ベースUI（シンプルで見やすい・スマホ対応） ====== */
+  :root{
+    --bg:#fde6f2;         /* ふんわりピンク */
+    --panel:#ffffffdd;    /* 半透明パネル */
+    --ink:#4b2b3f;        /* 文字色（深い紫） */
+    --accent:#ff77b7;     /* 強調 */
+    --accent2:#8ae1ff;    /* 補助アクセント */
+  }
+  html,body{
+    margin:0; height:100%; background: radial-gradient(circle at 20% 15%, #fff6, transparent 40%),
+                               radial-gradient(circle at 80% 70%, #fff6, transparent 35%),
+                               var(--bg);
+    color:var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    touch-action: none; /* モバイルでの画面スクロール誤爆を抑制 */
+  }
+  .wrap{
+    display:flex; flex-direction:column; align-items:center; gap:10px; padding:10px 8px 90px;
+    min-height:100%;
+  }
+  h1{ font-size:1.1rem; margin:10px 0 0; letter-spacing:.02em; }
+  .hud{
+    display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:center;
+    background:var(--panel); border-radius:16px; padding:6px 10px; box-shadow:0 6px 16px #00000014;
+  }
+  .badge{ padding:4px 8px; border-radius:999px; background:#fff; box-shadow: inset 0 1px 0 #ffffffcc; }
+  .board-wrap{
+    position:relative; display:flex; gap:10px; align-items:flex-start; justify-content:center;
+  }
+  canvas{
+    background:
+      /* ほんのり星柄 */
+      radial-gradient(circle at 10% 20%, #fff8 0 2px, transparent 3px),
+      radial-gradient(circle at 70% 30%, #fff8 0 2px, transparent 3px),
+      radial-gradient(circle at 30% 80%, #fff8 0 2px, transparent 3px),
+      #fefbff;
+    border-radius:14px; box-shadow:0 10px 24px #0000001a, inset 0 2px 0 #ffffffcc;
+    image-rendering: pixelated; /* レトロ感＋にじみ防止 */
+  }
+  .side{
+    background:var(--panel); border-radius:16px; padding:8px; width:120px; box-shadow:0 6px 16px #00000014;
+  }
+  .side h3{ font-size:.9rem; margin:.2rem 0 .4rem; }
+  .mini{
+    width:100%; aspect-ratio:1/1; background:#fff; border-radius:10px; box-shadow: inset 0 2px 0 #ffffffcc;
+  }
+
+  /* モバイル用ボタン群（固定フッター） */
+  .pad{
+    position:fixed; left:0; right:0; bottom:0; backdrop-filter:blur(6px);
+    background:linear-gradient(180deg, #ffffffaa, #ffffffee);
+    padding:8px; display:grid; gap:8px; grid-template-columns:repeat(6,1fr);
+    box-shadow:0 -6px 16px #0000001a; z-index:10;
+  }
+  .btn{
+    -webkit-tap-highlight-color: transparent;
+    user-select:none; touch-action:manipulation; text-align:center; font-weight:700;
+    padding:10px 8px; border-radius:12px; border:0; background:#fff;
+    box-shadow:0 6px 12px #00000014, inset 0 2px 0 #ffffffcc;
+  }
+  .btn:active{ transform:translateY(1px); }
+  .btn.accent{ background:linear-gradient(180deg, #fff, #ffe7f3); color:#b30066; }
+  .btn.accent2{ background:linear-gradient(180deg, #fff, #e6f9ff); color:#005b77; }
+  .overlay{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    background:#00000033; border-radius:14px; color:#fff; text-align:center; padding:20px;
+  }
+  .card{
+    background:#ffffffee; color:var(--ink); border-radius:16px; padding:16px; max-width:420px;
+    box-shadow:0 10px 24px #00000026;
+  }
+  .card h2{ margin:.2rem 0 .6rem; }
+  .muted{ opacity:.7; font-size:.9rem; }
+  .sr{ position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
+
+  @media (min-width: 800px){
+    .wrap{ padding-bottom:30px; }
+    .pad{ display:none; } /* PCではフッターボタンを隠す */
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🌟 Star Drop Blocks</h1>
+    <div class="hud" aria-live="polite">
+      <div class="badge" id="stage">Stage 1</div>
+      <div class="badge" id="target">Target: 10 lines</div>
+      <div class="badge" id="lines">Lines: 0</div>
+      <div class="badge" id="score">Score: 0</div>
+      <div class="badge" id="status">Ready</div>
+    </div>
+
+    <div class="board-wrap">
+      <canvas id="game" width="300" height="600" aria-label="Game board" role="img"></canvas>
+      <div class="side">
+        <h3>Next</h3>
+        <canvas id="next" class="mini" width="120" height="120"></canvas>
+        <h3>Hold</h3>
+        <canvas id="hold" class="mini" width="120" height="120"></canvas>
+        <button id="btnStart" class="btn accent" style="width:100%; margin-top:8px;">▶︎ Start</button>
+        <button id="btnPause" class="btn" style="width:100%; margin-top:6px;">⏸ Pause</button>
+        <button id="btnRestart" class="btn" style="width:100%; margin-top:6px;">↻ Restart</button>
+        <p class="muted" style="margin:.6rem 0 0;">PC: ←→移動 / ↑,Z,X回転 / ↓加速 / Space落下 / P一時停止 / R再開</p>
+      </div>
+
+      <!-- 初期ガイドのオーバーレイ（すぐ遊べる導線） -->
+      <div id="overlay" class="overlay" style="display:flex;">
+        <div class="card">
+          <h2>10ライン消したらクリア！</h2>
+          <p>ブロックを回転・移動して横一列をそろえよう。</p>
+          <ul style="margin:.5rem 0 .2rem;">
+            <li>PC：← → / ↑ Z X / ↓ / Space / P</li>
+            <li>スマホ：画面下のボタンで操作</li>
+          </ul>
+          <p class="muted">いつでも「▶︎ Start」で開始できます。</p>
+          <button class="btn accent" id="overlayStart">▶︎ Start</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- モバイル操作パッド（長押し連打対応） -->
+  <div class="pad" id="pad">
+    <button class="btn" data-action="left" aria-label="Left">◀︎</button>
+    <button class="btn" data-action="right" aria-label="Right">▶︎</button>
+    <button class="btn accent2" data-action="rotL" aria-label="Rotate Left">⟲</button>
+    <button class="btn accent2" data-action="rotR" aria-label="Rotate Right">⟳</button>
+    <button class="btn" data-action="soft" aria-label="Soft Drop">↓</button>
+    <button class="btn accent" data-action="hard" aria-label="Hard Drop">⤓</button>
+  </div>
+
+<script>
+/* ==========================================================
+   Star Drop Blocks - 単一HTML版
+   実装意図の要約（可読性のため要点のみ）：
+   - 10x20の整数グリッドで当たり判定を簡潔に。
+   - 1フレーム毎の描画は差分ではなく全描画（簡潔・十分軽い）。
+   - ブロックの1マス描画は「色ごとにオフスクリーンにキャッシュ」してパフォーマンス確保。
+   - 入力はKeyboard + Pointer（長押しはsetInterval）。
+   - ゴースト表示、ホールド、ネクスト、レベル/ステージ制、目標ラインでクリア。
+   ========================================================== */
+
+(function(){
+  // ====== 定数・基本状態 ======
+  const COLS = 10, ROWS = 20, CELL = 30; // 300x600
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const nextCv = document.getElementById('next').getContext('2d');
+  const holdCv = document.getElementById('hold').getContext('2d');
+
+  const elStage = document.getElementById('stage');
+  const elTarget = document.getElementById('target');
+  const elLines = document.getElementById('lines');
+  const elScore = document.getElementById('score');
+  const elStatus = document.getElementById('status');
+
+  const overlay = document.getElementById('overlay');
+  const overlayStart = document.getElementById('overlayStart');
+  const btnStart = document.getElementById('btnStart');
+  const btnPause = document.getElementById('btnPause');
+  const btnRestart = document.getElementById('btnRestart');
+
+  // ステージ構成（クリア条件ライン数と落下ベース速度ms）
+  const STAGES = [
+    { target:10, speed:700 },
+    { target:16, speed:600 },
+    { target:22, speed:520 },
+    { target:28, speed:450 },
+    { target:36, speed:380 },
+  ];
+
+  // テトロミノ定義（回転は行列回転で対応）
+  const SHAPES = {
+    I: [[1,1,1,1]],
+    O: [[1,1],[1,1]],
+    T: [[0,1,0],[1,1,1]],
+    S: [[0,1,1],[1,1,0]],
+    Z: [[1,1,0],[0,1,1]],
+    J: [[1,0,0],[1,1,1]],
+    L: [[0,0,1],[1,1,1]],
+  };
+  // ふんわりパステルカラー
+  const COLORS = {
+    I:'#7adfff', O:'#ffd86b', T:'#ff9de6',
+    S:'#9ff4a3', Z:'#ff9f9f', J:'#8fa8ff', L:'#ffc58f',
+    GHOST:'#00000022' // ゴースト
+  };
+
+  // 乱数バッグ（7種1巡）—— 偏り防止
+  class Bag {
+    constructor(){ this.b=[]; }
+    next(){
+      if(this.b.length===0){
+        this.b = Object.keys(SHAPES);
+        for(let i=this.b.length-1;i>0;i--){
+          const j = Math.random()* (i+1) |0;
+          [this.b[i],this.b[j]]=[this.b[j],this.b[i]];
+        }
+      }
+      return this.b.pop();
+    }
+  }
+
+  // ゲーム状態
+  let grid, cur, nextPiece, holdPiece=null, canHold=true;
+  let score, lines, stageIndex, level, target, fallMs, lastFall=0, paused=false, over=false, started=false;
+
+  // 色→オフスクリーンタイルのキャッシュ（描画負荷軽減）
+  const tileCache = new Map();
+  function getTile(color){
+    if(tileCache.has(color)) return tileCache.get(color);
+    const off = document.createElement('canvas');
+    off.width = CELL; off.height = CELL;
+    const c = off.getContext('2d');
+    // 角丸っぽい立体グラデ
+    const r = 6;
+    c.fillStyle = color;
+    roundRect(c, 1,1, CELL-2, CELL-2, r);
+    c.fill();
+    c.globalAlpha = .12; // 光沢
+    c.fillStyle = '#fff';
+    roundRect(c, 3,3, CELL-6, (CELL-6)/2, r);
+    c.fill();
+    c.globalAlpha = 1;
+    c.strokeStyle = '#00000010';
+    c.stroke();
+    tileCache.set(color, off);
+    return off;
+  }
+  function roundRect(c, x,y,w,h,r){
+    c.beginPath();
+    c.moveTo(x+r,y);
+    c.arcTo(x+w,y,x+w,y+h,r);
+    c.arcTo(x+w,y+h,x,y+h,r);
+    c.arcTo(x,y+h,x,y,r);
+    c.arcTo(x,y,x+w,y,r);
+    c.closePath();
+  }
+
+  // ピースオブジェクト
+  function newPiece(type){
+    const m = SHAPES[type].map(row=>row.slice());
+    return { type, m, x: (COLS/2 |0) - (m[0].length/2 |0), y: -2 };
+  }
+  function rotate(mat, dir){
+    // dir=1:右回転, -1:左回転
+    const h = mat.length, w = mat[0].length;
+    const res = Array.from({length:w}, _=> Array(h).fill(0));
+    for(let y=0;y<h;y++){
+      for(let x=0;x<w;x++){
+        if(dir>0) res[x][h-1-y]=mat[y][x];
+        else      res[w-1-x][y]=mat[y][x];
+      }
+    }
+    return res;
+  }
+
+  // ====== 初期化・リスタート ======
+  function init(){
+    grid = Array.from({length:ROWS}, _=> Array(COLS).fill(''));
+    score=0; lines=0; stageIndex=0; level=0; over=false; paused=false; started=false;
+    setStage(0);
+    const bag = new Bag();
+    nextPiece = newPiece(bag.next());
+    cur = newPiece(bag.next());
+    // 次ピース生成用にバッグを保持
+    init.nextBag = bag;
+    canHold=true;
+    lastFall=0;
+    updateHUD();
+    drawAll(0); //
